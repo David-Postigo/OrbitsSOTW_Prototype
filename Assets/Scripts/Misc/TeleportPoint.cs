@@ -9,6 +9,10 @@ public class TeleportPoint : MonoBehaviour
     [Header("Planeta de destino")]
     public PlanetSurface destinationPlanet;
 
+    [Header("Requisitos de acceso")]
+    [Min(0)]
+    public int requiredCrystals = 3;
+
     [Header("Configuracion")]
     public bool updateCheckpoint = true;
 
@@ -25,11 +29,39 @@ public class TeleportPoint : MonoBehaviour
             Debug.LogWarning(
                 "TeleportPoint sin destino o planeta asignado: " + name
             );
+
             return;
         }
 
-        player.TeleportTo(destination, destinationPlanet);
+        // Obtener el inventario del jugador.
+        PlayerInventory inventory =
+            player.GetComponent<PlayerInventory>();
 
+        int currentCrystals = inventory != null
+            ? inventory.Collectibles
+            : 0;
+
+        // Comprobar los cristales necesarios.
+        if (currentCrystals < requiredCrystals)
+        {
+            int missingCrystals =
+                requiredCrystals - currentCrystals;
+
+            Debug.Log(
+                "Acceso bloqueado. Te faltan " +
+                missingCrystals + " cristales."
+            );
+
+            return;
+        }
+
+        // Teletransportar al jugador.
+        player.TeleportTo(
+            destination,
+            destinationPlanet
+        );
+
+        // Actualizar el checkpoint.
         if (updateCheckpoint)
         {
             PlayerCheckpoint checkpoint =
@@ -44,5 +76,7 @@ public class TeleportPoint : MonoBehaviour
                 );
             }
         }
+
+        Debug.Log("Portal desbloqueado.");
     }
 }

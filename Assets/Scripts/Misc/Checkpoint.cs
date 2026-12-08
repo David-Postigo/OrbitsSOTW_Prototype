@@ -19,7 +19,11 @@ public class Checkpoint : MonoBehaviour
 
         if (planet == null)
         {
-            Debug.LogWarning("Checkpoint sin planeta asignado: " + name);
+            Debug.LogWarning(
+                "Checkpoint sin planeta asignado: " +
+                name
+            );
+
             return;
         }
 
