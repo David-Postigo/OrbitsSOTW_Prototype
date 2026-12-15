@@ -1,115 +1,180 @@
 
 using UnityEngine;
 
+[RequireComponent(typeof(Rigidbody))]
+[RequireComponent(typeof(PlanetGravity))]
+[RequireComponent(typeof(PlayerMovement))]
+[DefaultExecutionOrder(10)]
 public class JumpDetected : MonoBehaviour
 {
-    [Header("Planet")]
-    public Transform planet;
-
     [Header("Ground Detection")]
     public bool isgrounded;
-    public float radius = 0.3f;
-    public float groundDistance = 1.1f;
-    public LayerMask layerMask;
 
     [Header("Jump")]
     public float jumpForce = 7f;
     public float jumpCooldown = 1f;
 
     private float nextJumpTime;
+    private bool jumpRequested;
 
     private InputSystem_Actions inputActions;
-    private Rigidbody rb;
 
-    private Vector3 gravityDirection;
-    private Vector3 groundPosition;
+    private Rigidbody rb;
+    private PlanetGravity planetGravity;
+    private PlayerMovement playerMovement;
+    private PlayerHealth playerHealth;
+
+    // REFERENCIAS
+
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
 
+        planetGravity =
+            GetComponent<PlanetGravity>();
+
+        playerMovement =
+            GetComponent<PlayerMovement>();
+
+        playerHealth =
+            GetComponent<PlayerHealth>();
+
         inputActions = new InputSystem_Actions();
-        inputActions.Enable();
 
         nextJumpTime = 0f;
     }
 
+    private void OnEnable()
+    {
+        inputActions.Enable();
+    }
+
+    private void OnDisable()
+    {
+        inputActions.Disable();
+        jumpRequested = false;
+    }
+
+
+    // COMPROBAR SI PODEMOS SALTAR
+
+
+    private bool CanJump()
+    {
+        if (PauseMenu.IsPaused)
+            return false;
+
+        if (!planetGravity.HasActiveGravity)
+            return false;
+
+        if (planetGravity.currentPlanet == null)
+            return false;
+
+        if (planetGravity.IsOnPlatform)
+            return false;
+
+        if (planetGravity.IsReturningToPlanet)
+            return false;
+
+        if (playerHealth != null &&
+            (
+                playerHealth.IsDead ||
+                playerHealth.IsKnockedBack
+            ))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+
+    // INPUT
+
     private void Update()
     {
-        if (planet == null)
-            return;
-
-        if (inputActions.Player.Jump.WasPressedThisFrame() &&
-            isgrounded &&
-            Time.time >= nextJumpTime)
+        if (!CanJump())
         {
-            // Direccion opuesta a la gravedad.
-            Vector3 jumpDirection = (
-                transform.position - planet.position
-            ).normalized;
+            jumpRequested = false;
+            return;
+        }
 
-            // Eliminar velocidad hacia el suelo.
-            float velocityAlongJump = Vector3.Dot(
-                rb.linearVelocity,
-                jumpDirection
-            );
-
-            if (velocityAlongJump < 0f)
-            {
-                rb.linearVelocity -= jumpDirection * velocityAlongJump;
-            }
-
-            // Saltar.
-            rb.AddForce(
-                jumpDirection * jumpForce,
-                ForceMode.Impulse
-            );
-
-            isgrounded = false;
-
-            // Activar cooldown.
-            nextJumpTime = Time.time + jumpCooldown;
+        if (inputActions.Player.Jump
+            .WasPressedThisFrame())
+        {
+            jumpRequested = true;
         }
     }
 
+  
+    // FISICAS
+
+
     private void FixedUpdate()
     {
-        if (planet == null)
+        // Usar la deteccion de suelo
+        // de PlayerMovement.
+
+        isgrounded = playerMovement.IsGrounded;
+
+        if (!jumpRequested)
             return;
 
-        // Direccion desde el centro hacia el jugador.
-        gravityDirection = (
-            transform.position - planet.position
-        ).normalized;
+        jumpRequested = false;
 
-        // Posicion debajo de los pies.
-        groundPosition = transform.position -
-                         gravityDirection * groundDistance;
+        if (!CanJump())
+            return;
 
-        // Comprobar si hay suelo.
-        isgrounded = Physics.CheckSphere(
-            groundPosition,
-            radius,
-            layerMask,
-            QueryTriggerInteraction.Ignore
-        );
+        if (!isgrounded)
+            return;
+
+        if (Time.time < nextJumpTime)
+            return;
+
+        Jump();
     }
 
-    private void OnDrawGizmosSelected()
+
+    // SALTO
+
+
+    private void Jump()
     {
-        if (planet == null)
-            return;
+        // Direccion opuesta a la gravedad actual.
+        // Funciona en cualquier planeta.
 
-        Vector3 direction = (
-            transform.position - planet.position
-        ).normalized;
+        Vector3 jumpDirection =
+            planetGravity.GravityUp.normalized;
 
-        Vector3 checkPosition = transform.position -
-                               direction * groundDistance;
+        // Eliminar velocidad hacia el suelo.
 
-        Gizmos.color = isgrounded ? Color.green : Color.red;
-        Gizmos.DrawWireSphere(checkPosition, radius);
+        float velocityAlongJump = Vector3.Dot(
+            rb.linearVelocity,
+            jumpDirection
+        );
+
+        if (velocityAlongJump < 0f)
+        {
+            rb.linearVelocity -=
+                jumpDirection * velocityAlongJump;
+        }
+
+        // Aplicar fuerza de salto.
+
+        rb.AddForce(
+            jumpDirection * jumpForce,
+            ForceMode.Impulse
+        );
+
+        isgrounded = false;
+
+        nextJumpTime =
+            Time.time + jumpCooldown;
     }
+
+
+    // LIMPIEZA
 
     private void OnDestroy()
     {

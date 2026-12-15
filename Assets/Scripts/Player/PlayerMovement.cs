@@ -18,11 +18,18 @@ public class PlayerMovement : MonoBehaviour
     public float rotationSpeed = 720f;
 
     [Header("Control aereo")]
-    public float airAcceleration = 5f;
+    public float airAcceleration = 0.8f;
 
     [Header("Deteccion de suelo")]
     public float groundDistance = 1.2f;
+    public float groundRadius = 0.25f;
     public LayerMask groundLayer;
+
+    [Header("Pendientes")]
+    [Range(0f, 85f)]
+    public float maxSlopeAngle = 65f;
+    public float groundStickForce = 0.8f;
+    public float groundDetachSpeed = 1.5f;
 
     [Header("Input")]
     public float deadZone = 0.1f;
@@ -34,6 +41,7 @@ public class PlayerMovement : MonoBehaviour
 
     private Vector2 moveInput;
     private Vector3 cameraForward;
+    private Vector3 groundNormal;
 
     public bool IsGrounded { get; private set; }
     public float MoveAmount { get; private set; }
@@ -42,10 +50,6 @@ public class PlayerMovement : MonoBehaviour
 
     public float MoveX => moveInput.x;
     public float MoveY => moveInput.y;
-
-    // ========================================
-    // BLOQUEO DE MOVIMIENTO
-    // ========================================
 
     private bool MovementLocked =>
         !planetGravity.CanControlMovement ||
@@ -57,44 +61,35 @@ public class PlayerMovement : MonoBehaviour
             )
         );
 
-    void Awake()
+    private void Awake()
     {
         rb = GetComponent<Rigidbody>();
-
-        planetGravity =
-            GetComponent<PlanetGravity>();
-
-        playerHealth =
-            GetComponent<PlayerHealth>();
+        planetGravity = GetComponent<PlanetGravity>();
+        playerHealth = GetComponent<PlayerHealth>();
 
         inputs = new InputSystem_Actions();
 
         if (cameraTransform == null &&
             Camera.main != null)
         {
-            cameraTransform =
-                Camera.main.transform;
+            cameraTransform = Camera.main.transform;
         }
     }
 
-    void OnEnable()
+    private void OnEnable()
     {
         inputs.Enable();
     }
 
-    void OnDisable()
+    private void OnDisable()
     {
         inputs.Disable();
-
-        moveInput = Vector2.zero;
-        MoveAmount = 0f;
+        ClearMovementInput();
     }
 
-    // ========================================
-    // INPUT
-    // ========================================
+    // Leer movimiento
 
-    void Update()
+    private void Update()
     {
         if (MovementLocked)
         {
@@ -119,19 +114,17 @@ public class PlayerMovement : MonoBehaviour
         MoveAmount = moveInput.magnitude;
     }
 
-    void ClearMovementInput()
+    private void ClearMovementInput()
     {
         moveInput = Vector2.zero;
         MoveAmount = 0f;
     }
 
-    // ========================================
-    // MOVIMIENTO FISICO
-    // ========================================
+    // Movimiento fisico
 
-    void FixedUpdate()
+    private void FixedUpdate()
     {
-        // FUERA DE LA ATMOSFERA
+        // Conservar inercia en el espacio
 
         if (!planetGravity.HasActiveGravity)
         {
@@ -147,9 +140,6 @@ public class PlayerMovement : MonoBehaviour
                 planetGravity.GravityUp
             );
 
-            // No modificar la velocidad.
-            // El jugador conserva su inercia.
-
             return;
         }
 
@@ -159,32 +149,24 @@ public class PlayerMovement : MonoBehaviour
             return;
         }
 
-        Vector3 up =
-            planetGravity.GravityUp;
+        Vector3 up = planetGravity.GravityUp;
 
         Vector3 gravityDir =
             planetGravity.GravityDirection;
-
-        // DETECCION DEL SUELO
-
-        IsGrounded =
-            planetGravity.IsOnPlatform ||
-            Physics.Raycast(
-                rb.position,
-                gravityDir,
-                groundDistance,
-                groundLayer,
-                QueryTriggerInteraction.Ignore
-            );
-
-        // VELOCIDAD DE PLATAFORMA
 
         Vector3 platformVelocity =
             planetGravity.PlatformVelocity;
 
         Vector3 relativeVelocity =
-            rb.linearVelocity -
-            platformVelocity;
+            rb.linearVelocity - platformVelocity;
+
+        // Detectar suelo
+
+        DetectGround(
+            up,
+            gravityDir,
+            relativeVelocity
+        );
 
         CurrentSpeed = Vector3.ProjectOnPlane(
             relativeVelocity,
@@ -196,7 +178,7 @@ public class PlayerMovement : MonoBehaviour
             up
         );
 
-        // BLOQUEAR MOVIMIENTO DURANTE KNOCKBACK
+        // Bloquear movimiento durante dano
 
         if (MovementLocked)
         {
@@ -204,7 +186,7 @@ public class PlayerMovement : MonoBehaviour
             return;
         }
 
-        // REFERENCIA DE CAMARA
+        // Calcular direccion de la camara
 
         Transform reference =
             cameraTransform != null
@@ -251,7 +233,7 @@ public class PlayerMovement : MonoBehaviour
 
         cameraForward = forward;
 
-        // DIRECCION DE MOVIMIENTO
+        // Calcular direccion de movimiento
 
         Vector3 moveDirection =
             forward * moveInput.y +
@@ -262,15 +244,193 @@ public class PlayerMovement : MonoBehaviour
             1f
         );
 
+        Vector3 finalVelocity;
+
+        if (IsGrounded)
+        {
+            finalVelocity = CalculateGroundMovement(
+                moveDirection,
+                relativeVelocity,
+                up
+            );
+        }
+        else
+        {
+            finalVelocity = CalculateAirMovement(
+                moveDirection,
+                relativeVelocity,
+                up
+            );
+        }
+
+        rb.linearVelocity =
+            finalVelocity + platformVelocity;
+
+        CurrentSpeed = Vector3.ProjectOnPlane(
+            finalVelocity,
+            IsGrounded ? groundNormal : up
+        ).magnitude;
+
+        VerticalSpeed = Vector3.Dot(
+            finalVelocity,
+            up
+        );
+    }
+
+    // Detectar la superficie del terreno
+
+    private void DetectGround(
+        Vector3 up,
+        Vector3 gravityDir,
+        Vector3 relativeVelocity)
+    {
+        IsGrounded = false;
+        groundNormal = up;
+
+        if (planetGravity.IsOnPlatform)
+        {
+            IsGrounded = true;
+            return;
+        }
+
+        RaycastHit hit;
+
+        bool foundGround = Physics.Raycast(
+            rb.position,
+            gravityDir,
+            out hit,
+            groundDistance,
+            groundLayer,
+            QueryTriggerInteraction.Ignore
+        );
+
+        // Ampliar la deteccion en los bordes
+
+        if (!foundGround)
+        {
+            float castRadius = Mathf.Max(
+                0.01f,
+                groundRadius
+            );
+
+            float castDistance = Mathf.Max(
+                0.01f,
+                groundDistance - castRadius
+            );
+
+            foundGround = Physics.SphereCast(
+                rb.position,
+                castRadius,
+                gravityDir,
+                out hit,
+                castDistance,
+                groundLayer,
+                QueryTriggerInteraction.Ignore
+            );
+        }
+
+        if (!foundGround)
+            return;
+
+        // Comprobar inclinacion del terreno
+
+        float slopeAngle = Vector3.Angle(
+            hit.normal,
+            up
+        );
+
+        if (slopeAngle > maxSlopeAngle)
+            return;
+
+        // Evitar cancelar el impulso de salto
+
+        float separationSpeed = Vector3.Dot(
+            relativeVelocity,
+            hit.normal
+        );
+
+        if (separationSpeed > groundDetachSpeed)
+            return;
+
+        groundNormal = hit.normal.normalized;
+        IsGrounded = true;
+    }
+
+    // Movimiento sobre el terreno
+
+    private Vector3 CalculateGroundMovement(
+        Vector3 moveDirection,
+        Vector3 relativeVelocity,
+        Vector3 up)
+    {
+        // Adaptar movimiento a la pendiente
+
+        Vector3 slopeDirection =
+            Vector3.ProjectOnPlane(
+                moveDirection,
+                groundNormal
+            );
+
+        if (slopeDirection.sqrMagnitude > 0.001f)
+        {
+            slopeDirection =
+                slopeDirection.normalized *
+                moveDirection.magnitude;
+        }
+
         Vector3 targetVelocity =
-            moveDirection * speed;
+            slopeDirection * speed;
 
-        // SEPARAR VELOCIDADES
+        Vector3 surfaceVelocity =
+            Vector3.ProjectOnPlane(
+                relativeVelocity,
+                groundNormal
+            );
 
+        float smoothSpeed =
+            MoveAmount > 0.01f
+                ? acceleration
+                : deceleration;
+
+        surfaceVelocity = Vector3.MoveTowards(
+            surfaceVelocity,
+            targetVelocity,
+            smoothSpeed * Time.fixedDeltaTime
+        );
+
+        // Conservar comportamiento de plataformas
+
+        if (planetGravity.IsOnPlatform)
+        {
+            Vector3 verticalVelocity =
+                Vector3.Project(
+                    relativeVelocity,
+                    up
+                );
+
+            return surfaceVelocity +
+                   verticalVelocity;
+        }
+
+        // Mantener contacto con el suelo
+
+        Vector3 stickVelocity =
+            -groundNormal * groundStickForce;
+
+        return surfaceVelocity + stickVelocity;
+    }
+
+    // Movimiento en el aire
+
+    private Vector3 CalculateAirMovement(
+        Vector3 moveDirection,
+        Vector3 relativeVelocity,
+        Vector3 up)
+    {
         Vector3 verticalVelocity =
             Vector3.Project(
                 relativeVelocity,
-                gravityDir
+                up
             );
 
         Vector3 horizontalVelocity =
@@ -279,49 +439,27 @@ public class PlayerMovement : MonoBehaviour
                 up
             );
 
-        // MOVIMIENTO TERRESTRE
-
-        if (IsGrounded)
+        if (MoveAmount > 0.01f)
         {
-            float smoothSpeed =
-                MoveAmount > 0.01f
-                    ? acceleration
-                    : deceleration;
+            Vector3 targetVelocity =
+                moveDirection * speed;
 
             horizontalVelocity =
                 Vector3.MoveTowards(
                     horizontalVelocity,
                     targetVelocity,
-                    smoothSpeed * Time.fixedDeltaTime
+                    airAcceleration *
+                    Time.fixedDeltaTime
                 );
         }
 
-        // CONTROL AEREO DENTRO DE LA GRAVEDAD
-
-        else if (MoveAmount > 0.01f)
-        {
-            horizontalVelocity =
-                Vector3.MoveTowards(
-                    horizontalVelocity,
-                    targetVelocity,
-                    airAcceleration * Time.fixedDeltaTime
-                );
-        }
-
-        rb.linearVelocity =
-            verticalVelocity +
-            horizontalVelocity +
-            platformVelocity;
-
-        CurrentSpeed =
-            horizontalVelocity.magnitude;
+        return verticalVelocity +
+               horizontalVelocity;
     }
 
-    // ========================================
-    // ROTACION VISUAL
-    // ========================================
+    // Rotacion visual
 
-    void LateUpdate()
+    private void LateUpdate()
     {
         if (MovementLocked)
             return;
@@ -329,7 +467,7 @@ public class PlayerMovement : MonoBehaviour
         RotateModel();
     }
 
-    void RotateModel()
+    private void RotateModel()
     {
         if (playerModel == null ||
             playerModel == transform ||
@@ -368,7 +506,49 @@ public class PlayerMovement : MonoBehaviour
             );
     }
 
-    void OnDestroy()
+    // Visualizar deteccion del suelo
+
+    private void OnDrawGizmosSelected()
+    {
+        Vector3 direction =
+            Application.isPlaying &&
+            planetGravity != null
+                ? planetGravity.GravityDirection
+                : -transform.up;
+
+        Vector3 checkPosition =
+            transform.position +
+            direction * Mathf.Max(
+                0f,
+                groundDistance - groundRadius
+            );
+
+        Gizmos.color =
+            IsGrounded ? Color.green : Color.red;
+
+        Gizmos.DrawLine(
+            transform.position,
+            transform.position +
+            direction * groundDistance
+        );
+
+        Gizmos.DrawWireSphere(
+            checkPosition,
+            groundRadius
+        );
+
+        if (Application.isPlaying && IsGrounded)
+        {
+            Gizmos.color = Color.cyan;
+
+            Gizmos.DrawRay(
+                checkPosition,
+                groundNormal
+            );
+        }
+    }
+
+    private void OnDestroy()
     {
         if (inputs != null)
         {
