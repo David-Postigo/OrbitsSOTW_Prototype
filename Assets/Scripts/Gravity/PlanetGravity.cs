@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -23,6 +22,15 @@ public class PlanetGravity : MonoBehaviour
     public float platformGroundDistance = 1.4f;
     public float returnImpulse = 3f;
     public float platformReleaseCooldown = 0.4f;
+    public float platformRecoveryGravity = 20f;
+    public float platformRecoveryDamping = 2f;
+
+    [Header("Audio")]
+    public AudioSource audioSource;
+    public AudioClip gravitySound;
+
+    [Range(0f, 1f)]
+    public float gravityVolume = 1f;
 
     private Rigidbody rb;
     private InputSystem_Actions inputActions;
@@ -43,8 +51,21 @@ public class PlanetGravity : MonoBehaviour
     private PlanetSurface initialPlanet;
 
     private OrbitalPlatform currentPlatform;
-    private Collider platformCollider;
     private Vector3 platformLocalNormal;
+    private Vector3 platformSafeLocalPosition;
+    private Vector3 previousPlatformVelocity;
+
+    private Collider[] platformColliders;
+
+    public bool IsCurrentPlatformCollider(Collider col)
+    {
+        return IsOnPlatform &&
+            col != null &&
+            col.GetComponentInParent<OrbitalPlatform>()
+                == currentPlatform;
+    }
+
+    // Estado de la gravedad de la plataforma
 
     public bool IsOnPlatform =>
         currentPlatform != null;
@@ -55,9 +76,7 @@ public class PlanetGravity : MonoBehaviour
     public bool IsReturningToPlanet =>
         returningToPlanet;
 
-    // ========================================
-    // RADIO GRAVITATORIO
-    // ========================================
+    // Radio gravitatorio
 
     public bool IsInsideGravityRadius
     {
@@ -88,18 +107,13 @@ public class PlanetGravity : MonoBehaviour
         }
     }
 
-    // Solo invertir dentro de la atmosfera
-    // o estando sobre una plataforma.
-
     public bool CanInvertGravity =>
         IsOnPlatform || IsInsideGravityRadius;
 
     public bool CanControlMovement =>
         HasActiveGravity;
 
-    // ========================================
-    // DIRECCION GRAVITATORIA
-    // ========================================
+    // Direccion gravitatoria
 
     public Vector3 GravityDirection
     {
@@ -113,7 +127,8 @@ public class PlanetGravity : MonoBehaviour
                     ).normalized;
             }
 
-            // En el espacio conservar la orientacion.
+            // Conservar orientacion en el espacio
+
             if (currentPlanet == null ||
                 !HasActiveGravity)
             {
@@ -140,9 +155,7 @@ public class PlanetGravity : MonoBehaviour
 
     public Vector3 GravityUp => -GravityDirection;
 
-    // ========================================
-    // VELOCIDAD DE PLATAFORMAS
-    // ========================================
+    // Velocidad de plataformas
 
     public Vector3 PlatformVelocity
     {
@@ -154,8 +167,7 @@ public class PlanetGravity : MonoBehaviour
                 return Vector3.zero;
             }
 
-            Vector3 axis =
-                currentPlatform.orbitAxis;
+            Vector3 axis = currentPlatform.orbitAxis;
 
             if (axis.sqrMagnitude < 0.001f)
                 axis = Vector3.up;
@@ -182,7 +194,7 @@ public class PlanetGravity : MonoBehaviour
         }
     }
 
-    void Awake()
+    private void Awake()
     {
         rb = GetComponent<Rigidbody>();
         rb.useGravity = false;
@@ -195,32 +207,33 @@ public class PlanetGravity : MonoBehaviour
         playerHealth =
             GetComponent<PlayerHealth>();
 
+        if (audioSource == null)
+            audioSource = GetComponent<AudioSource>();
+
         initialPosition = rb.position;
         initialRotation = rb.rotation;
         initialPlanet = currentPlanet;
     }
 
-    void OnEnable()
+    private void OnEnable()
     {
         inputActions.Enable();
     }
 
-    void OnDisable()
+    private void OnDisable()
     {
         inputActions.Disable();
+
         gravityRequested = false;
     }
 
-    // ========================================
-    // INPUT
-    // ========================================
+    // Leer input
 
-    void Update()
+    private void Update()
     {
         if (inputActions.Player.Gravity
             .WasPressedThisFrame())
         {
-            // Fuera de la atmosfera ignorar el input.
             if (CanInvertGravity)
             {
                 gravityRequested = true;
@@ -228,11 +241,9 @@ public class PlanetGravity : MonoBehaviour
         }
     }
 
-    // ========================================
-    // FISICAS
-    // ========================================
+    // Fisicas
 
-    void FixedUpdate()
+    private void FixedUpdate()
     {
         if (resetting)
             return;
@@ -251,25 +262,57 @@ public class PlanetGravity : MonoBehaviour
         if (gravityRequested)
         {
             gravityRequested = false;
+
             HandleGravityInput();
         }
 
-        // MODO PLATAFORMA
+        // Mantener gravedad durante el salto en plataformas
 
         if (IsOnPlatform)
         {
-            if (CheckPlatformGround())
-            {
-                rb.AddForce(
-                    GravityDirection * platformGravity,
-                    ForceMode.Acceleration
-                );
+            Vector3 frameVelocity =
+                PlatformVelocity;
 
-                AlignPlayer();
-                return;
+            rb.linearVelocity +=
+                frameVelocity - previousPlatformVelocity;
+
+            previousPlatformVelocity = frameVelocity;
+
+            Vector3 force =
+                GravityDirection * platformGravity;
+
+            // Recuperar al jugador si sale por un borde
+
+            if (!HasPlatformBelow())
+            {
+                Vector3 safePosition =
+                    currentPlatform.transform.TransformPoint(
+                        platformSafeLocalPosition
+                    );
+
+                Vector3 offset =
+                    safePosition - rb.position;
+
+                if (offset.sqrMagnitude > 0.01f)
+                {
+                    force =
+                        offset.normalized *
+                        platformRecoveryGravity;
+
+                    force -=
+                        (rb.linearVelocity - frameVelocity) *
+                        platformRecoveryDamping;
+                }
             }
 
-            ReleasePlatform(false);
+            rb.AddForce(
+                force,
+                ForceMode.Acceleration
+            );
+
+            AlignPlayer();
+
+            return;
         }
 
         if (currentPlanet == null)
@@ -283,12 +326,10 @@ public class PlanetGravity : MonoBehaviour
             currentPlanet.transform.position
         );
 
-        // LIMITE DE SUPERVIVENCIA
+        // Limite de supervivencia
 
         if (distance > currentPlanet.maxDistance)
         {
-            // Comprobar si hay otro planeta
-            // antes de perder una vida.
             DetectPlanet();
 
             distance = Vector3.Distance(
@@ -303,7 +344,7 @@ public class PlanetGravity : MonoBehaviour
             }
         }
 
-        // REGRESO DESDE UNA PLATAFORMA
+        // Regreso desde una plataforma
 
         if (returningToPlanet)
         {
@@ -315,11 +356,12 @@ public class PlanetGravity : MonoBehaviour
             {
                 ApplyPlanetGravity();
                 AlignPlayer();
+
                 return;
             }
         }
 
-        // ESPERA TRAS TELETRANSPORTE
+        // Esperar gravedad tras teletransporte
 
         if (waitingForDestinationGravity)
         {
@@ -333,47 +375,39 @@ public class PlanetGravity : MonoBehaviour
             }
         }
 
-        // DETECTAR OTROS PLANETAS
+        // Detectar otros planetas
 
         searchTimer += Time.fixedDeltaTime;
 
         if (searchTimer >= searchInterval)
         {
             searchTimer = 0f;
+
             DetectPlanet();
         }
 
         if (currentPlanet == null)
             return;
 
-        // ====================================
-        // FUERA DE LA ATMOSFERA
-        // ====================================
+        // Conservar inercia fuera de la atmosfera
 
         if (!IsInsideGravityRadius)
         {
             gravityRequested = false;
-
-            // No aplicar ninguna fuerza gravitatoria.
-            // No rotar al jugador.
-            // Conservar la velocidad actual.
-
             rb.angularVelocity = Vector3.zero;
 
             return;
         }
 
-        // DENTRO DE LA ATMOSFERA
+        // Aplicar gravedad dentro de la atmosfera
 
         ApplyPlanetGravity();
         AlignPlayer();
     }
 
-    // ========================================
-    // INVERTIR GRAVEDAD
-    // ========================================
+    // Invertir gravedad
 
-    void HandleGravityInput()
+    private void HandleGravityInput()
     {
         if (!CanInvertGravity)
             return;
@@ -381,6 +415,9 @@ public class PlanetGravity : MonoBehaviour
         if (IsOnPlatform)
         {
             ReleasePlatform(true);
+
+            PlayGravitySound();
+
             return;
         }
 
@@ -390,9 +427,29 @@ public class PlanetGravity : MonoBehaviour
         returningToPlanet = false;
 
         invertedGravity = !invertedGravity;
+
+        PlayGravitySound();
     }
 
-    void ApplyPlanetGravity()
+    // Reproducir sonido de gravedad
+
+    private void PlayGravitySound()
+    {
+        if (audioSource == null ||
+            gravitySound == null)
+        {
+            return;
+        }
+
+        audioSource.PlayOneShot(
+            gravitySound,
+            gravityVolume
+        );
+    }
+
+    // Aplicar gravedad planetaria
+
+    private void ApplyPlanetGravity()
     {
         if (!HasActiveGravity ||
             currentPlanet == null)
@@ -407,21 +464,21 @@ public class PlanetGravity : MonoBehaviour
         );
     }
 
-    // ========================================
-    // PLATAFORMAS
-    // ========================================
+    // Detectar plataformas
 
-    void OnCollisionEnter(Collision collision)
+    private void OnCollisionEnter(Collision collision)
     {
         TryAttachPlatform(collision);
     }
 
-    void OnCollisionStay(Collision collision)
+    private void OnCollisionStay(Collision collision)
     {
         TryAttachPlatform(collision);
+
+        RememberPlatformContact(collision);
     }
 
-    void TryAttachPlatform(Collision collision)
+    private void TryAttachPlatform(Collision collision)
     {
         if (resetting ||
             IsOnPlatform ||
@@ -432,8 +489,10 @@ public class PlanetGravity : MonoBehaviour
         }
 
         if (playerHealth != null &&
-            (playerHealth.IsDead ||
-             playerHealth.IsKnockedBack))
+            (
+                playerHealth.IsDead ||
+                playerHealth.IsKnockedBack
+            ))
         {
             return;
         }
@@ -459,8 +518,6 @@ public class PlanetGravity : MonoBehaviour
                 continue;
 
             currentPlatform = platform;
-            platformCollider = collision.collider;
-
             currentPlanet = platform.planet;
 
             platformLocalNormal =
@@ -477,16 +534,31 @@ public class PlanetGravity : MonoBehaviour
             returningToPlanet = false;
             waitingForDestinationGravity = false;
 
-            rb.linearVelocity = PlatformVelocity;
+            platformColliders =
+                platform.GetComponentsInChildren<Collider>();
+
+            platformSafeLocalPosition =
+                platform.transform.InverseTransformPoint(
+                    rb.position
+                );
+
+            previousPlatformVelocity =
+                PlatformVelocity;
+
+            rb.linearVelocity =
+                previousPlatformVelocity;
+
             rb.angularVelocity = Vector3.zero;
 
             return;
         }
     }
 
-    bool CheckPlatformGround()
+    // Comprobar plataforma durante el salto
+
+    private bool HasPlatformBelow()
     {
-        if (platformCollider == null)
+        if (platformColliders == null)
             return false;
 
         Ray ray = new Ray(
@@ -494,25 +566,69 @@ public class PlanetGravity : MonoBehaviour
             GravityDirection
         );
 
-        return platformCollider.Raycast(
-            ray,
-            out RaycastHit hit,
-            platformGroundDistance
+        float distance = Mathf.Max(
+            platformGroundDistance,
+            Vector3.Distance(
+                rb.position,
+                currentPlatform.transform.position
+            ) + 2f
         );
+
+        foreach (Collider col in platformColliders)
+        {
+            if (col != null &&
+                col.enabled &&
+                !col.isTrigger &&
+                col.gameObject.activeInHierarchy &&
+                col.Raycast(ray, out _, distance))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    void ReleasePlatform(bool impulse)
+    // Guardar una posicion segura sobre la plataforma
+
+    private void RememberPlatformContact(
+        Collision collision)
+    {
+        if (!IsCurrentPlatformCollider(collision.collider))
+            return;
+
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            float alignment = Vector3.Dot(
+                collision.GetContact(i).normal,
+                GravityUp
+            );
+
+            if (alignment > 0.5f)
+            {
+                platformSafeLocalPosition =
+                    currentPlatform.transform.InverseTransformPoint(
+                        rb.position
+                    );
+
+                return;
+            }
+        }
+    }
+
+    // Abandonar plataforma al invertir gravedad
+
+    private void ReleasePlatform(bool impulse)
     {
         if (!IsOnPlatform)
             return;
 
         currentPlatform = null;
-        platformCollider = null;
+        platformColliders = null;
+
+        previousPlatformVelocity = Vector3.zero;
 
         invertedGravity = false;
-
-        // Excepcion: podemos regresar desde
-        // una plataforma fuera de la atmosfera.
 
         returningToPlanet = true;
 
@@ -521,8 +637,10 @@ public class PlanetGravity : MonoBehaviour
         if (impulse && currentPlanet != null)
         {
             Vector3 returnDirection =
-                (currentPlanet.transform.position -
-                rb.position).normalized;
+                (
+                    currentPlanet.transform.position -
+                    rb.position
+                ).normalized;
 
             rb.AddForce(
                 returnDirection * returnImpulse,
@@ -531,11 +649,9 @@ public class PlanetGravity : MonoBehaviour
         }
     }
 
-    // ========================================
-    // ROTACION
-    // ========================================
+    // Rotacion del jugador
 
-    void AlignPlayer()
+    private void AlignPlayer()
     {
         if (!HasActiveGravity)
             return;
@@ -547,7 +663,10 @@ public class PlanetGravity : MonoBehaviour
 
         Quaternion correction;
 
-        if (Vector3.Dot(currentUp, targetUp) < -0.999f)
+        if (Vector3.Dot(
+            currentUp,
+            targetUp
+        ) < -0.999f)
         {
             correction = Quaternion.AngleAxis(
                 180f,
@@ -575,14 +694,13 @@ public class PlanetGravity : MonoBehaviour
             );
 
         rb.angularVelocity = Vector3.zero;
+
         rb.MoveRotation(smoothRotation);
     }
 
-    // ========================================
-    // DETECCION DE PLANETAS
-    // ========================================
+    // Deteccion de planetas
 
-    void DetectPlanet()
+    private void DetectPlanet()
     {
         if (IsOnPlatform || returningToPlanet)
             return;
@@ -651,13 +769,16 @@ public class PlanetGravity : MonoBehaviour
             ChangePlanet(closestPlanet);
     }
 
+    // Cambiar planeta actual
+
     public void ChangePlanet(PlanetSurface newPlanet)
     {
         if (newPlanet == null)
             return;
 
         currentPlatform = null;
-        platformCollider = null;
+        platformColliders = null;
+        previousPlatformVelocity = Vector3.zero;
 
         currentPlanet = newPlanet;
 
@@ -670,9 +791,7 @@ public class PlanetGravity : MonoBehaviour
         Debug.Log("Planeta actual: " + newPlanet.name);
     }
 
-    // ========================================
-    // PERDER VIDA
-    // ========================================
+    // Perder vida
 
     private void LoseLife()
     {
@@ -683,8 +802,6 @@ public class PlanetGravity : MonoBehaviour
 
             if (playerHealth.IsInvulnerable)
             {
-                // Evitar quedar fuera del limite
-                // durante la invulnerabilidad.
                 ResetPlayer();
                 return;
             }
@@ -697,16 +814,17 @@ public class PlanetGravity : MonoBehaviour
         }
     }
 
-    // ========================================
-    // CHECKPOINTS
-    // ========================================
+    // Teletransporte
 
     public void TeleportTo(
         Transform destination,
         PlanetSurface newPlanet)
     {
-        if (destination == null || newPlanet == null)
+        if (destination == null ||
+            newPlanet == null)
+        {
             return;
+        }
 
         TeleportToCheckpoint(
             destination.position,
@@ -735,10 +853,13 @@ public class PlanetGravity : MonoBehaviour
 
         invertedGravity = false;
         waitingForDestinationGravity = true;
+
         searchTimer = 0f;
 
         Physics.SyncTransforms();
     }
+
+    // Reiniciar jugador
 
     public void ResetPlayer()
     {
@@ -793,10 +914,14 @@ public class PlanetGravity : MonoBehaviour
         Physics.SyncTransforms();
     }
 
-    void ClearPlatformState()
+    // Limpiar estado de plataformas
+
+    private void ClearPlatformState()
     {
         currentPlatform = null;
-        platformCollider = null;
+        platformColliders = null;
+
+        previousPlatformVelocity = Vector3.zero;
 
         returningToPlanet = false;
         gravityRequested = false;
@@ -804,7 +929,9 @@ public class PlanetGravity : MonoBehaviour
         releaseTimer = platformReleaseCooldown;
     }
 
-    void OnDestroy()
+    // Limpieza
+
+    private void OnDestroy()
     {
         if (inputActions != null)
         {

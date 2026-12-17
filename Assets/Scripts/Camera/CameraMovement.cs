@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -41,21 +40,27 @@ public class CameraMovement : MonoBehaviour
     private float distanciaObjetivo;
     private float distanciaActual;
 
-    private bool cursorBloqueado = true;
-
-    void Awake()
+    private void Awake()
     {
         acciones = new InputSystem_Actions();
         camara = GetComponent<Camera>();
+
+        LoadSensitivity();
     }
 
-    void OnEnable()
+    private void OnEnable()
     {
         acciones.Enable();
-        BloquearCursor();
+
+        LoadSensitivity();
+
+        if (!PauseMenu.IsPaused)
+        {
+            BloquearCursor();
+        }
     }
 
-    void Start()
+    private void Start()
     {
         if (puntoCamara == null)
         {
@@ -85,7 +90,8 @@ public class CameraMovement : MonoBehaviour
 
         cameraUp = planetGravity.GravityUp.normalized;
 
-        // Orientacion inicial independiente del modelo.
+        // Orientacion inicial independiente del modelo
+
         direccionHorizontal = Vector3.ProjectOnPlane(
             transform.forward,
             cameraUp
@@ -104,7 +110,10 @@ public class CameraMovement : MonoBehaviour
             direccionHorizontal = Vector3.Cross(
                 cameraUp,
                 Mathf.Abs(
-                    Vector3.Dot(cameraUp, Vector3.right)
+                    Vector3.Dot(
+                        cameraUp,
+                        Vector3.right
+                    )
                 ) < 0.9f
                     ? Vector3.right
                     : Vector3.forward
@@ -128,39 +137,71 @@ public class CameraMovement : MonoBehaviour
         distanciaActual = distanciaObjetivo;
     }
 
-    void Update()
-    {
-        GestionarCursor();
+    // Cargar sensibilidad guardada
 
-        if (!cursorBloqueado)
+    public void LoadSensitivity()
+    {
+        float sensitivity = PlayerPrefs.GetFloat(
+            AudioSettings.SensitivityKey,
+            AudioSettings.DefaultSensitivity
+        );
+
+        SetSensitivity(sensitivity);
+    }
+
+    // Cambiar sensibilidad
+
+    public void SetSensitivity(float sensitivity)
+    {
+        sensibilidadRaton = Mathf.Clamp(
+            sensitivity,
+            AudioSettings.MinSensitivity,
+            AudioSettings.MaxSensitivity
+        );
+    }
+
+    private void Update()
+    {
+        if (PauseMenu.IsPaused)
+            return;
+
+        if (Cursor.lockState != CursorLockMode.Locked)
             return;
 
         GestionarZoom();
         GestionarRaton();
     }
 
-    void LateUpdate()
+    private void LateUpdate()
     {
-        if (puntoCamara == null || planetGravity == null)
+        if (PauseMenu.IsPaused)
             return;
+
+        if (puntoCamara == null ||
+            planetGravity == null)
+        {
+            return;
+        }
 
         ActualizarGravedad();
         ActualizarCamara();
     }
 
-    // ========================================
-    // GRAVEDAD
-    // ========================================
+    // Actualizar orientacion de la gravedad
 
-    void ActualizarGravedad()
+    private void ActualizarGravedad()
     {
         Vector3 targetUp =
             planetGravity.GravityUp.normalized;
 
         Quaternion cambioGravedad;
 
-        // Controlar inversiones de 180 grados.
-        if (Vector3.Dot(cameraUp, targetUp) < -0.999f)
+        // Controlar inversiones de 180 grados
+
+        if (Vector3.Dot(
+            cameraUp,
+            targetUp
+        ) < -0.999f)
         {
             cambioGravedad = Quaternion.AngleAxis(
                 180f,
@@ -186,7 +227,8 @@ public class CameraMovement : MonoBehaviour
         cameraUp =
             (cambioSuave * cameraUp).normalized;
 
-        // Conservar la orientacion al recorrer el planeta.
+        // Conservar orientacion al recorrer el planeta
+
         direccionHorizontal =
             cambioSuave * direccionHorizontal;
 
@@ -196,11 +238,9 @@ public class CameraMovement : MonoBehaviour
         ).normalized;
     }
 
-    // ========================================
-    // MOVIMIENTO DEL RATON
-    // ========================================
+    // Movimiento del raton
 
-    void GestionarRaton()
+    private void GestionarRaton()
     {
         Vector2 movimientoRaton =
             acciones.Player.Look.ReadValue<Vector2>();
@@ -214,7 +254,8 @@ public class CameraMovement : MonoBehaviour
         );
 
         direccionHorizontal =
-            (giroHorizontal * direccionHorizontal).normalized;
+            (giroHorizontal *
+             direccionHorizontal).normalized;
 
         rotacionVertical -=
             movimientoRaton.y * sensibilidadRaton;
@@ -226,11 +267,9 @@ public class CameraMovement : MonoBehaviour
         );
     }
 
-    // ========================================
-    // ZOOM PROGRESIVO
-    // ========================================
+    // Zoom progresivo
 
-    void GestionarZoom()
+    private void GestionarZoom()
     {
         if (Mouse.current == null)
             return;
@@ -241,8 +280,6 @@ public class CameraMovement : MonoBehaviour
         if (Mathf.Abs(scroll) < 0.01f)
             return;
 
-        // Cerca del personaje, el zoom es preciso.
-        // Lejos del personaje, el zoom es mas rapido.
         distanciaObjetivo *= Mathf.Exp(
             -scroll * sensibilidadZoom
         );
@@ -254,21 +291,21 @@ public class CameraMovement : MonoBehaviour
         );
     }
 
-    // ========================================
-    // POSICION Y ROTACION DE LA CAMARA
-    // ========================================
+    // Posicion y rotacion de la camara
 
-    void ActualizarCamara()
+    private void ActualizarCamara()
     {
         Vector3 punto = puntoCamara.position;
 
-        // Eje lateral relativo a la gravedad.
+        // Eje lateral relativo a la gravedad
+
         Vector3 right = Vector3.Cross(
             cameraUp,
             direccionHorizontal
         ).normalized;
 
-        // Inclinacion vertical.
+        // Inclinacion vertical
+
         Quaternion giroVertical = Quaternion.AngleAxis(
             rotacionVertical,
             right
@@ -277,16 +314,22 @@ public class CameraMovement : MonoBehaviour
         Vector3 forward =
             giroVertical * direccionHorizontal;
 
-        Vector3 direccionCamara = -forward.normalized;
+        Vector3 direccionCamara =
+            -forward.normalized;
 
-        // Comprobar obstaculos.
+        // Comprobar obstaculos
+
         float distanciaSegura = CalcularColision(
             punto,
             direccionCamara,
-            Mathf.Max(distanciaActual, distanciaObjetivo)
+            Mathf.Max(
+                distanciaActual,
+                distanciaObjetivo
+            )
         );
 
-        // Suavizar tanto el acercamiento como el alejamiento.
+        // Suavizar acercamiento y alejamiento
+
         float distanciaSuavizada = Mathf.Lerp(
             distanciaActual,
             distanciaObjetivo,
@@ -295,14 +338,14 @@ public class CameraMovement : MonoBehaviour
             )
         );
 
-        // Si hay un obstaculo, acercarse inmediatamente.
         distanciaActual = Mathf.Min(
             distanciaSuavizada,
             distanciaSegura
         );
 
         posicionCamara =
-            punto + direccionCamara * distanciaActual;
+            punto +
+            direccionCamara * distanciaActual;
 
         Quaternion rotacionCamara =
             Quaternion.LookRotation(
@@ -316,25 +359,28 @@ public class CameraMovement : MonoBehaviour
         );
     }
 
-    // ========================================
-    // COLISIONES
-    // ========================================
+    // Detectar colisiones de la camara
 
-    float CalcularColision(
+    private float CalcularColision(
         Vector3 origen,
         Vector3 direccion,
         float distanciaComprobacion)
     {
-        float distanciaSegura = distanciaComprobacion;
+        float distanciaSegura =
+            distanciaComprobacion;
 
-        // Tener en cuenta el plano cercano de la camara.
+        // Tener en cuenta el plano cercano
+
         float near = camara.nearClipPlane;
 
         float altura = near * Mathf.Tan(
-            camara.fieldOfView * 0.5f * Mathf.Deg2Rad
+            camara.fieldOfView *
+            0.5f *
+            Mathf.Deg2Rad
         );
 
-        float anchura = altura * camara.aspect;
+        float anchura =
+            altura * camara.aspect;
 
         float radioMinimo = Mathf.Sqrt(
             near * near +
@@ -347,65 +393,44 @@ public class CameraMovement : MonoBehaviour
             radioMinimo
         );
 
-        RaycastHit impacto;
-
         if (Physics.SphereCast(
             origen,
             radio,
             direccion,
-            out impacto,
+            out RaycastHit impacto,
             distanciaComprobacion,
             capasObstaculos,
             QueryTriggerInteraction.Ignore))
         {
             distanciaSegura = Mathf.Max(
                 0.05f,
-                impacto.distance - margenColision
+                impacto.distance -
+                margenColision
             );
         }
 
         return distanciaSegura;
     }
 
-    // ========================================
-    // CURSOR
-    // ========================================
+    // Bloquear cursor
 
-    void GestionarCursor()
+    private void BloquearCursor()
     {
-        if (Keyboard.current == null)
-            return;
-
-        if (Keyboard.current.escapeKey.wasPressedThisFrame)
-        {
-            if (cursorBloqueado)
-                DesbloquearCursor();
-            else
-                BloquearCursor();
-        }
-    }
-
-    void BloquearCursor()
-    {
-        cursorBloqueado = true;
-
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
 
-    void DesbloquearCursor()
-    {
-        cursorBloqueado = false;
+    // Desbloquear cursor
 
+    private void DesbloquearCursor()
+    {
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
 
-    // ========================================
-    // LIMPIEZA
-    // ========================================
+    // Limpiar controles
 
-    void OnDisable()
+    private void OnDisable()
     {
         if (acciones != null)
             acciones.Disable();
@@ -413,7 +438,7 @@ public class CameraMovement : MonoBehaviour
         DesbloquearCursor();
     }
 
-    void OnDestroy()
+    private void OnDestroy()
     {
         if (acciones != null)
         {
@@ -422,28 +447,29 @@ public class CameraMovement : MonoBehaviour
         }
     }
 
-    // ========================================
-    // GIZMOS
-    // ========================================
+    // Visualizar camara
 
-    void OnDrawGizmosSelected()
+    private void OnDrawGizmosSelected()
     {
         if (puntoCamara == null)
             return;
 
         Gizmos.color = Color.red;
+
         Gizmos.DrawSphere(
             puntoCamara.position,
             0.1f
         );
 
         Gizmos.color = Color.green;
+
         Gizmos.DrawWireSphere(
             transform.position,
             radioColision
         );
 
         Gizmos.color = Color.yellow;
+
         Gizmos.DrawLine(
             puntoCamara.position,
             transform.position

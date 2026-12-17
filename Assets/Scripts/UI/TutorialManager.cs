@@ -8,6 +8,7 @@ public class TutorialManager : MonoBehaviour
     public PlayerMovement playerMovement;
     public PlanetGravity planetGravity;
     public PlayerInventory playerInventory;
+    public CrystalLocator crystalLocator;
 
     [Header("Interfaz")]
     public GameObject tutorialPanel;
@@ -25,6 +26,7 @@ public class TutorialManager : MonoBehaviour
 
     private int currentStep;
     private int initialCrystals;
+    private int initialActivations;
 
     private float movedDistance;
     private float completedTimer;
@@ -42,28 +44,24 @@ public class TutorialManager : MonoBehaviour
         inputs = new InputSystem_Actions();
 
         if (playerMovement == null)
-        {
             playerMovement =
                 FindFirstObjectByType<PlayerMovement>();
-        }
 
         if (planetGravity == null)
-        {
             planetGravity =
                 FindFirstObjectByType<PlanetGravity>();
-        }
 
         if (playerInventory == null)
-        {
             playerInventory =
                 FindFirstObjectByType<PlayerInventory>();
-        }
+
+        if (crystalLocator == null)
+            crystalLocator =
+                FindFirstObjectByType<CrystalLocator>();
 
         if (playerMovement != null)
-        {
             playerRb =
                 playerMovement.GetComponent<Rigidbody>();
-        }
     }
 
     private void OnEnable()
@@ -82,8 +80,9 @@ public class TutorialManager : MonoBehaviour
     {
         if (playerMovement == null ||
             planetGravity == null ||
-            playerRb == null ||
             playerInventory == null ||
+            crystalLocator == null ||
+            playerRb == null ||
             tutorialPanel == null ||
             tutorialTitle == null ||
             keyText == null ||
@@ -99,12 +98,16 @@ public class TutorialManager : MonoBehaviour
         }
 
         currentStep = 0;
+
         movedDistance = 0f;
 
         previousPosition = playerRb.position;
 
         initialCrystals =
             playerInventory.Collectibles;
+
+        initialActivations =
+            crystalLocator.ActivationCount;
 
         tutorialCompleted = false;
 
@@ -115,13 +118,12 @@ public class TutorialManager : MonoBehaviour
 
     private void Update()
     {
-        // Ocultar tutorial durante la pausa
-
         if (PauseMenu.IsPaused)
         {
             tutorialPanel.SetActive(false);
 
             previousPosition = playerRb.position;
+
             jumpDetectionTimer = 0f;
 
             return;
@@ -131,9 +133,7 @@ public class TutorialManager : MonoBehaviour
             return;
 
         if (!tutorialPanel.activeSelf)
-        {
             tutorialPanel.SetActive(true);
-        }
 
         switch (currentStep)
         {
@@ -154,10 +154,14 @@ public class TutorialManager : MonoBehaviour
                 break;
 
             case 4:
-                CheckCollectibles();
+                CheckLocator();
                 break;
 
             case 5:
+                CheckCollectibles();
+                break;
+
+            case 6:
                 CheckCompletion();
                 break;
         }
@@ -185,9 +189,7 @@ public class TutorialManager : MonoBehaviour
         }
 
         if (movedDistance >= requiredMoveDistance)
-        {
             NextStep();
-        }
     }
 
     // Comprobar salto
@@ -225,9 +227,7 @@ public class TutorialManager : MonoBehaviour
     private void CheckGravityInversion()
     {
         if (planetGravity.IsGravityInverted)
-        {
             NextStep();
-        }
     }
 
     // Comprobar regreso al planeta
@@ -235,14 +235,23 @@ public class TutorialManager : MonoBehaviour
     private void CheckGravityReturn()
     {
         if (!planetGravity.IsGravityInverted)
-        {
             returnedGravity = true;
-        }
 
         if (returnedGravity &&
             !planetGravity.IsGravityInverted &&
             playerMovement.IsGrounded &&
             !planetGravity.IsOnPlatform)
+        {
+            NextStep();
+        }
+    }
+
+    // Comprobar localizador
+
+    private void CheckLocator()
+    {
+        if (crystalLocator.ActivationCount >
+            initialActivations)
         {
             NextStep();
         }
@@ -282,7 +291,7 @@ public class TutorialManager : MonoBehaviour
                     "MOVIMIENTO",
                     "W A S D",
                     "Utiliza WASD para moverte por el planeta",
-                    "1 / 5"
+                    "1 / 6"
                 );
 
                 break;
@@ -293,7 +302,7 @@ public class TutorialManager : MonoBehaviour
                     "SALTO",
                     "ESPACIO",
                     "Pulsa ESPACIO para saltar",
-                    "2 / 5"
+                    "2 / 6"
                 );
 
                 break;
@@ -304,7 +313,7 @@ public class TutorialManager : MonoBehaviour
                     "INVERSION DE GRAVEDAD",
                     "F",
                     "Pulsa F para invertir la gravedad",
-                    "3 / 5"
+                    "3 / 6"
                 );
 
                 break;
@@ -317,18 +326,25 @@ public class TutorialManager : MonoBehaviour
                     "RECUPERAR GRAVEDAD",
                     "F",
                     "Pulsa F de nuevo antes de salir de la atmosfera",
-                    "4 / 5"
+                    "4 / 6"
                 );
 
                 break;
 
             case 4:
 
+                initialActivations =
+                    crystalLocator.ActivationCount;
+
+                string locatorKey =
+                    crystalLocator.locatorKey.ToString();
+
                 SetTutorialText(
-                    "CRISTALES",
-                    "",
-                    "Recoge cristales para desbloquear el teletransporte",
-                    "5 / 5"
+                    "LOCALIZADOR DE CRISTALES",
+                    locatorKey,
+                    "Pulsa " + locatorKey +
+                    " para localizar el cristal mas cercano",
+                    "5 / 6"
                 );
 
                 break;
@@ -336,9 +352,20 @@ public class TutorialManager : MonoBehaviour
             case 5:
 
                 SetTutorialText(
+                    "CRISTALES",
+                    "",
+                    "Sigue la flecha y recoge un cristal",
+                    "6 / 6"
+                );
+
+                break;
+
+            case 6:
+
+                SetTutorialText(
                     "TUTORIAL COMPLETADO",
                     "",
-                    "Ya estas preparado para explorar los planetas",
+                    "Recoge cristales para desbloquear el teletransporte",
                     ""
                 );
 
@@ -375,8 +402,6 @@ public class TutorialManager : MonoBehaviour
             tutorialPanel.SetActive(false);
         }
     }
-
-    // Limpiar referencias
 
     private void OnDestroy()
     {

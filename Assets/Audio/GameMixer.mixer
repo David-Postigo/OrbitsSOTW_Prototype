@@ -49,6 +49,8 @@ AudioMixerController:
   m_EnableSuspend: 1
   m_UpdateMode: 0
   m_ExposedParameters:
+  - guid: 8239c6a5d06d1c440901800919741085
+    name: MasterVolume
   - guid: 72c2c85cc285c6e48a1251456107bc5f
     name: MusicVolume
   - guid: f34ecb83ef847014bb6cfc54c3c30546
