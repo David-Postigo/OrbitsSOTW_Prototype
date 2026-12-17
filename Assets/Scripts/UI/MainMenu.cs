@@ -1,4 +1,3 @@
-
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -44,9 +43,7 @@ public class MainMenu : MonoBehaviour
         }
     }
 
-
-    // JUGAR
-
+    // Jugar
 
     public void PlayGame()
     {
@@ -58,9 +55,7 @@ public class MainMenu : MonoBehaviour
         SceneManager.LoadScene(firstLevelScene);
     }
 
-
-    // ABRIR AJUSTES
-
+    // Abrir ajustes
 
     public void OpenSettings()
     {
@@ -75,9 +70,7 @@ public class MainMenu : MonoBehaviour
         }
     }
 
-
-    // CERRAR AJUSTES
-
+    // Cerrar ajustes
 
     public void CloseSettings()
     {
@@ -89,15 +82,21 @@ public class MainMenu : MonoBehaviour
         mainPanel.SetActive(true);
     }
 
-
-    // SALIR DEL JUEGO
-
+    // Salir del juego (fix de ultimo momento con ia)
 
     public void QuitGame()
     {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#elif UNITY_STANDALONE_WIN
+        System.Diagnostics.Process
+            .GetCurrentProcess().Kill();
+#else
         Application.Quit();
-
+#endif
     }
+
+    // Guardar ajustes
 
     void SaveSettings()
     {
