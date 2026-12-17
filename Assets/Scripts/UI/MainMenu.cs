@@ -44,9 +44,9 @@ public class MainMenu : MonoBehaviour
         }
     }
 
-    // ========================================
+
     // JUGAR
-    // ========================================
+
 
     public void PlayGame()
     {
@@ -58,9 +58,9 @@ public class MainMenu : MonoBehaviour
         SceneManager.LoadScene(firstLevelScene);
     }
 
-    // ========================================
+
     // ABRIR AJUSTES
-    // ========================================
+
 
     public void OpenSettings()
     {
@@ -75,9 +75,9 @@ public class MainMenu : MonoBehaviour
         }
     }
 
-    // ========================================
+
     // CERRAR AJUSTES
-    // ========================================
+
 
     public void CloseSettings()
     {
@@ -89,21 +89,14 @@ public class MainMenu : MonoBehaviour
         mainPanel.SetActive(true);
     }
 
-    // ========================================
+
     // SALIR DEL JUEGO
-    // ========================================
+
 
     public void QuitGame()
     {
-        SaveSettings();
-
-        Debug.Log("Saliendo del juego.");
-
-#if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
-#else
         Application.Quit();
-#endif
+
     }
 
     void SaveSettings()
